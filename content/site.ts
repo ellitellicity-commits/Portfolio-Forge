@@ -363,6 +363,15 @@ const siteData = {
   ],
 
   interests: ['Soccer', 'Volleyball', 'HCI', 'UI/UX Engineering', 'Hanging out with friends'],
+  // A short line on what makes each interest special (owner, 2026-12-11). Placeholders until the
+  // owner writes them (#52): shown only on preview builds, left out of production.
+  interestNotes: {
+    Soccer: { text: 'A short line on what makes soccer special (owner to write)', status: 'placeholder', issue: 52 },
+    Volleyball: { text: 'A short line on what makes volleyball special (owner to write)', status: 'placeholder', issue: 52 },
+    HCI: { text: 'A short line on what makes HCI special (owner to write)', status: 'placeholder', issue: 52 },
+    'UI/UX Engineering': { text: 'A short line on what makes UI/UX engineering special (owner to write)', status: 'placeholder', issue: 52 },
+    'Hanging out with friends': { text: 'A short line on what makes hanging out with friends special (owner to write)', status: 'placeholder', issue: 52 },
+  },
 
   photos,
   thumbnails,
@@ -426,6 +435,7 @@ const siteData = {
     tidyUp: 'Tidy up',
     putBack: 'Put it back',
     backToRoom: 'Back to the room',
+    seeAll: 'See all', // proposed 2026-12-12 (#50): a block or folder opens its own card alone
     readNote: 'Read the welcome note',
     // Approved by the owner as written, 2026-12-11 (#46).
     hideNote: 'Hide note',
@@ -435,6 +445,8 @@ const siteData = {
     loaded: 'Loaded',
     loadFailed: "The house didn't load. Plain view has everything.",
     smoother: 'The flat house will run smoother here.',
+    // The dialog's title for every destination; the leave.title.* lines say where it goes (owner, 2026-12-10).
+    'leave.heading': 'Leave the site?',
     'leave.title.github': "Open Ellison's GitHub?",
     'leave.title.linkedin': 'Ride over to LinkedIn?',
     'leave.title.retainiq': "Open RetainIQ's original deployment?",
@@ -442,8 +454,8 @@ const siteData = {
     'leave.title.default': 'Open {host}?', // Step 1: for links with no title of their own
     visitRunonrise: 'Visit Runonrise',
     'leave.body': 'Opens in a new tab. The room will wait for you.',
-    'leave.confirm': 'Open in new tab',
-    'leave.stay': 'Stay here',
+    'leave.confirm': 'Off we go!', // owner, 2026-12-10
+    'leave.stay': 'Cancel', // owner, 2026-12-10
     newTabHint: '(opens in new tab)',
     coursework: 'Coursework and extras',
     thumbCredit: TEAM,
@@ -459,6 +471,8 @@ const siteData = {
     // "Object · Section". The nameplate, shelf and laptop labels are CONTENT.md's own examples;
     // the rest are PROPOSED, for the owner to approve in the Step 3 PR.
     'label.toybox': 'Toy box · Open it',
+    'label.toyboxClose': 'Toy box · Close it',
+    showNames: 'Show names', // approved 2026-12-12 (#50) // proposed 2026-12-11 (#50), awaiting owner approval
     'label.nameplate': 'Nameplate · All sections',
     'label.block': '{title} block · Projects',
     'label.flaskPaper': 'Paper flask · Research',

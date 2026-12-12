@@ -13,7 +13,7 @@ import { sound } from './sound';
 import { easedTimes, flipbook, LID_FRAMES, LID_TIMES, putAway, spill, springBack } from './motion';
 import './house.css';
 
-type Panel = { kind: 'index' } | { kind: 'section'; section: string; focus?: string; by: string };
+type Panel = { kind: 'index' } | { kind: 'section'; section: string; focus?: string; one?: boolean; by: string };
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const announce = (text: string) => {
@@ -87,6 +87,35 @@ function hitArea(r: Rect, sw: number, sh: number, part = false) {
   const cx = ((r[0] + r[2]) / 2) * sw, cy = ((r[1] + r[3]) / 2) * sh;
   const top = part ? r[3] * sh - h : cy - h / 2;
   return { left: cx - w / 2, top, width: w, height: h };
+}
+
+/** Distance in px from a point to a polygon (0 inside it). */
+function distToPoly(px: number, py: number, pts: [number, number][]): number {
+  let inside = false, best = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i]!, [xj, yj] = pts[j]!;
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+    const dx = xj - xi, dy = yj - yi, len = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((px - xi) * dx + (py - yi) * dy) / len));
+    best = Math.min(best, Math.hypot(px - (xi + t * dx), py - (yi + t * dy)));
+  }
+  return inside ? 0 : best;
+}
+const NEAR_TAP = 24; // px: a tap this close to an object, with nothing closer, counts for it (#50)
+
+/** A button clipped to its object's outline (hit-shapes.ts), never smaller than 44 x 44 px. */
+function shapeArea(shape: number[], sw: number, sh: number) {
+  const xs: number[] = [], ys: number[] = [];
+  for (let i = 0; i < shape.length; i += 2) {
+    xs.push(shape[i]! * sw);
+    ys.push(shape[i + 1]! * sh);
+  }
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const w = Math.max(44, x1 - x0), h = Math.max(44, y1 - y0);
+  const left = (x0 + x1) / 2 - w / 2, top = (y0 + y1) / 2 - h / 2;
+  // under 44 px on an axis the whole box counts, so the button keeps its minimum size
+  const clip = w > x1 - x0 || h > y1 - y0 ? undefined : `polygon(${xs.map((x, i) => `${(x - left).toFixed(1)}px ${(ys[i]! - top).toFixed(1)}px`).join(', ')})`;
+  return { left, top, width: w, height: h, clipPath: clip };
 }
 
 type ImgProps = { file: string; width: number; className: string; rect: Rect; z?: number; group?: string; onDone?: (file: string, ok: boolean) => void };
@@ -164,6 +193,8 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
   // The welcome card folds away when the visitor hides it or first opens the toy box; the small
   // "Welcome note" tag under the wall sign brings it back (#46).
   const [cardShut, setCardShut] = useState(false);
+  // "Show names": every object's label at once, for a quick skim (#50)
+  const [names, setNames] = useState(false);
   const autoShut = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -178,7 +209,12 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
 
   const layers = (ab?.layers[mood] ?? ab?.layers.lamplit ?? {}) as Record<string, LayerEntry>;
   const base = `/art/house2d/${mood}/${artboard}`;
-  const objects = useMemo(() => data.objects.filter((o) => !o.toy || toysOut.includes(o.group)), [data.objects, toysOut]);
+  // toys only once they are out; the nameplate only while the lid is shut (it is on the lid's front,
+  // so once the lid swings up it is no longer there, #50)
+  const objects = useMemo(
+    () => data.objects.filter((o) => (!o.toy || toysOut.includes(o.group)) && !(o.id === 'nameplate' && lid !== 'closed')),
+    [data.objects, toysOut, lid],
+  );
 
   // which state each group shows
   const stateOf = useCallback(
@@ -272,7 +308,10 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
       sound.unlock();
       const a = o.action;
       if (a.kind === 'box') {
+        // the open box closes on a click too: any toys still out go back in first (#50)
         if (!boxOpen) openBox();
+        else if (toysOut.length) tidyUp();
+        else allAway();
         return;
       }
       if (o.id === 'controller') {
@@ -282,7 +321,7 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
       opener.current = from;
       if (a.kind === 'index') setPanel({ kind: 'index' });
       else if (a.kind === 'section') {
-        setPanel({ kind: 'section', section: a.section, focus: a.focus, by: o.id });
+        setPanel({ kind: 'section', section: a.section, focus: a.focus, one: a.one, by: o.id });
         for (const [n, delay] of opensWith(o.id)) sound.play(n, { delay });
       }
       else if (a.kind === 'leave') ride(a.url, from);
@@ -542,6 +581,8 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
   const lidTop = layers['toybox__open']?.hit?.[1];
   const cardBottom = lidTop !== undefined ? lidTop * sh - 10 : Math.max(sign[2][1], sign[3][1]) + 160;
   const toyCount = toysOut.length;
+  // the toy box's label says what a click does now: open it, or close it
+  const labelOf = (o: HouseObject) => (o.id === 'toybox' && boxOpen ? t('label.toyboxClose') : o.label);
   // keep the card on screen even where the stage is wider than the screen
   const vw = typeof window === 'undefined' ? sw : window.innerWidth;
   const cardLeft = Math.min(Math.max(cardX, 12 - stage.left), vw - stage.left - cardW - 12);
@@ -556,6 +597,31 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
     right: Math.max(...sign.map((p) => p[0])),
     bottom: Math.max(...sign.map((p) => p[1])),
   };
+
+  // "Show names": one tag per object, nudged up where two would overlap (the desk's three items)
+  const nameTags = () => {
+    const placed: { o: HouseObject; x: number; y: number; text: string; w: number }[] = [];
+    const tags = objects
+      .filter((o) => !o.mask && o.id !== hotObject?.id)
+      .map((o) => ({ o, a: anchorOf(o), text: o.id === 'toybox' ? labelOf(o).split(' · ')[0]! : (labelOf(o).split(' · ')[1] ?? labelOf(o)) }))
+      .filter((t): t is { o: HouseObject; a: Pt; text: string } => Boolean(t.a))
+      .sort((p, q) => q.a[1] - p.a[1]); // lowest first, so the ones above move up out of the way
+    const H = 34; // a tag's height with a little air (13 px text, 8 px padding)
+    for (const { o, a, text } of tags) {
+      const w = text.length * 7.6 + 28;
+      // kept on screen: the stage can be wider than the screen (cover), so a tag near its edge moves in
+      const x = Math.min(Math.max(a[0] * sw, -stage.left + w / 2 + 8), vw - stage.left - w / 2 - 8);
+      let y = a[1] * sh;
+      for (let n = 0; n < 6 && placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < H); n++) y -= H;
+      placed.push({ o, x, y, text, w });
+    }
+    return placed;
+  };
+
+  useEffect(() => {
+    // names over the room would hide behind the welcome card: it folds to its tag
+    if (names) setCardShut(true);
+  }, [names]);
 
   useEffect(() => {
     if (boxOpen && !autoShut.current) {
@@ -592,6 +658,11 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
           >
             {t('allSections')}
           </button>
+          {artboard !== 'phone' && (
+            <button type="button" className="btn btn-house btn-small" aria-pressed={names} onClick={() => setNames(!names)}>
+              {t('showNames')}
+            </button>
+          )}
         </div>
         <div className="house-right">
           {artboard === 'phone' ? (
@@ -602,6 +673,9 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
               {settingsOpen && (
                 <div className="room-settings-menu">
                   <ThemeSwitch t={t} theme={theme} />
+                  <button type="button" className="btn btn-house btn-small" aria-pressed={names} onClick={() => setNames(!names)}>
+                    {t('showNames')}
+                  </button>
                 </div>
               )}
             </div>
@@ -618,7 +692,32 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
       <div className="house-backdrop" aria-hidden="true">
         <img src={`${base}/plate-${WIDTHS[artboard].at(-1)}.webp`} alt="" />
       </div>
-      <div className="house-stage" ref={stageEl} style={{ left: stage.left, top: stage.top, width: sw, height: sh }}>
+      <div
+        className="house-stage"
+        ref={stageEl}
+        style={{ left: stage.left, top: stage.top, width: sw, height: sh }}
+        onClick={(e) => {
+          // a tap that missed every button: the nearest object within NEAR_TAP px takes it
+          if ((e.target as HTMLElement).closest('button, a, .house-panel, .house-sign-card')) return;
+          const s = stageEl.current?.getBoundingClientRect();
+          if (!s) return;
+          const x = e.clientX - s.left, y = e.clientY - s.top;
+          let best: HouseObject | null = null, bestD = NEAR_TAP;
+          for (const o of objects) {
+            const shape = !o.mask ? entryOf(o)?.shape : undefined;
+            const r = rectOf(o);
+            const pts: [number, number][] = shape
+              ? Array.from({ length: shape.length / 2 }, (_, i) => [shape[2 * i]! * sw, shape[2 * i + 1]! * sh])
+              : r
+                ? [[r[0] * sw, r[1] * sh], [r[2] * sw, r[1] * sh], [r[2] * sw, r[3] * sh], [r[0] * sw, r[3] * sh]]
+                : [];
+            if (!pts.length) continue;
+            const d = distToPoly(x, y, pts);
+            if (d < bestD) [best, bestD] = [o, d];
+          }
+          if (best) open(best, buttons.current.get(best.id) ?? null);
+        }}
+      >
         <svg width="0" height="0" className="sr-only" aria-hidden="true" focusable="false">
           <filter id="pf-ring" x="-10%" y="-10%" width="120%" height="120%">
             <feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="grown" />
@@ -730,7 +829,7 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
                   tabIndex={i === current ? 0 : -1}
                   aria-haspopup={o.action.kind === 'box' ? undefined : 'dialog'}
                   aria-expanded={o.action.kind === 'box' ? boxOpen : undefined}
-                  style={{ ...hitArea(r, sw, sh, Boolean(o.mask)), zIndex: stackOf(o) }}
+                  style={{ ...(!o.mask && entryOf(o)?.shape ? shapeArea(entryOf(o)!.shape!, sw, sh) : hitArea(r, sw, sh, Boolean(o.mask))), zIndex: stackOf(o) }}
                   onPointerEnter={() => {
                     setHot(o.id);
                     warm(o);
@@ -756,16 +855,21 @@ export function House({ data, artboard, ab, hooks }: { data: HouseData; artboard
                     open(o, e.currentTarget);
                   }}
                 >
-                  <span className="sr-only">{o.label}</span>
+                  <span className="sr-only">{labelOf(o)}</span>
                 </button>
               </li>
             );
           })}
         </ul>
 
+        {names && nameTags().map(({ o, x, y, text }) => (
+          <div key={o.id} className="house-label is-name" aria-hidden="true" style={{ left: x, top: y }}>
+            {text}
+          </div>
+        ))}
         {hotObject && hotAnchor && (
           <div className="house-label" aria-hidden="true" style={{ left: hotAnchor[0] * sw, top: hotAnchor[1] * sh }}>
-            {hotObject.label}
+            {labelOf(hotObject)}
           </div>
         )}
 
@@ -814,12 +918,16 @@ function PanelView({ panel, data, t, onClose, onChoose }: {
   const indexFirst = useRef<HTMLAnchorElement>(null);
   const sectionId = panel.kind === 'section' ? panel.section : null;
   const focusId = panel.kind === 'section' ? panel.focus : undefined;
+  // a project block or a folder opens its own card alone; See all shows the whole section (#50)
+  const [all, setAll] = useState(false);
+  const one = panel.kind === 'section' && panel.one && !all;
 
   // The real prerendered section moves into the panel while it is open, then goes home.
   useLayoutEffect(() => {
     if (!sectionId || !slot.current) return;
     const node = document.getElementById(sectionId);
     if (!node) return;
+    setAll(false);
     const home = document.createComment(`pf:${sectionId}`);
     node.before(home);
     slot.current.append(node);
@@ -829,13 +937,20 @@ function PanelView({ panel, data, t, onClose, onChoose }: {
       if (target) {
         target.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
         target.dataset.highlight = 'true';
+        target.dataset.only = '';
         setTimeout(() => delete target.dataset.highlight, 2400);
       }
     }
     return () => {
+      if (focusId) delete document.getElementById(focusId)?.dataset.only;
       home.replaceWith(node);
     };
   }, [sectionId, focusId]);
+
+  // See all: the rest comes back, and the card that was open stays in view
+  useEffect(() => {
+    if (all && focusId) document.getElementById(focusId)?.scrollIntoView({ block: 'start' });
+  }, [all, focusId]);
 
   useEffect(() => {
     if (panel.kind === 'index') indexFirst.current?.focus();
@@ -845,6 +960,11 @@ function PanelView({ panel, data, t, onClose, onChoose }: {
   return (
     <div className="house-panel" role="dialog" aria-labelledby={labelledBy}>
       <div className="house-panel-bar">
+        {one && (
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => setAll(true)}>
+            {t('seeAll')}
+          </button>
+        )}
         <button type="button" className="btn btn-secondary btn-small" onClick={onClose}>
           {t('backToRoom')}
         </button>
@@ -875,7 +995,7 @@ function PanelView({ panel, data, t, onClose, onChoose }: {
           </nav>
         </div>
       ) : (
-        <div className="house-panel-body" ref={slot} />
+        <div className="house-panel-body" ref={slot} data-one={one || undefined} />
       )}
     </div>
   );

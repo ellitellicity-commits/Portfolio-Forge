@@ -50,6 +50,79 @@ test.describe('2D house', () => {
     await expect(page.getByRole('button', { name: 'Welcome note' })).toBeVisible();
   });
 
+  test('the open toy box closes on a click, toys and all (#50)', async ({ page }) => {
+    await enter(page);
+    const box = objectButton(page, /^Toy box/).first();
+    await box.focus();
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveAttribute('aria-expanded', 'true');
+    await expect(objectButton(page, 'Toy box · Close it')).toHaveCount(1);
+    await expect(objectButton(page, /Nameplate/)).toHaveCount(0); // the plate is on the raised lid
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveAttribute('aria-expanded', 'false', { timeout: 5000 });
+    await expect(page.locator('.house-tidy')).toHaveCount(0);
+    await expect(objectButton(page, /Nameplate/)).toHaveCount(1);
+  });
+
+  test('Show names labels every object at once (#50)', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'on phones it sits in Room settings');
+    await enter(page);
+    const toggle = page.getByRole('button', { name: 'Show names' });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.locator('.house-label.is-name').count()).toBeGreaterThanOrEqual(7); // the room's objects; toys inside the shut box have none
+    await toggle.click();
+    await expect(page.locator('.house-label.is-name')).toHaveCount(0);
+  });
+
+  test('the bridge button is clipped to the bridge outline, not its whole box (#50)', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'one artboard is enough');
+    await enter(page);
+    const bridge = objectButton(page, /^Toy bridge|LinkedIn/).first();
+    const clip = await bridge.evaluate((el) => getComputedStyle(el).clipPath);
+    expect(clip).toContain('polygon');
+  });
+
+  test('a project block opens its own card alone, in one column; See all brings the rest back (#50)', async ({ page }) => {
+    await enter(page);
+    const box = objectButton(page, /^Toy box/).first();
+    await box.focus();
+    await page.keyboard.press('Enter');
+    const block = objectButton(page, /^Golazo26 block/);
+    await expect(block).toHaveCount(1, { timeout: 5000 });
+    await block.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('.house-panel');
+    await expect(panel.locator('#project-golazo26')).toBeVisible();
+    await expect(panel.locator('.cards > .card:visible')).toHaveCount(1);
+    await panel.getByRole('button', { name: 'See all' }).click();
+    expect(await panel.locator('.cards > .card:visible').count()).toBeGreaterThan(1);
+    // one column: every card starts at the same left edge
+    const lefts = await panel.locator('.cards > .card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);
+    await expect(panel.getByRole('button', { name: 'See all' })).toHaveCount(0);
+  });
+
+  test('a folder opens only its own repo (#50)', async ({ page }) => {
+    await enter(page);
+    const folder = objectButton(page, /^Golazo26 folder/);
+    await folder.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('.house-panel');
+    await expect(panel.locator('.folders > li:visible')).toHaveCount(1);
+    await expect(panel.locator('.folders > li:visible .title')).toHaveText('Golazo26');
+  });
+
+  test('interests are boxes; Interests and Education titles are centred (#50)', async ({ page }) => {
+    await page.goto('/?view=plain');
+    await expect(page.locator('#interests .interest')).toHaveCount(5);
+    await expect(page.locator('#interests > .headline')).toHaveCSS('text-align', 'center');
+    await expect(page.locator('#education > .headline')).toHaveCSS('text-align', 'center');
+    const first = page.locator('#interests summary').first();
+    await first.click();
+    await expect(page.locator('#interests details').first()).toHaveAttribute('open', '');
+  });
+
   test('"Skip to all sections" is first; it opens the index, and Escape returns focus', async ({ page }) => {
     await enter(page);
     // focus lands on the wall sign after loading, so check page order directly: the skip link is
