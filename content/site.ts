@@ -3,6 +3,7 @@
 // GitHub and owner-approved copy. Text marked "verbatim" in CONTENT.md is copied exactly.
 // scripts/validate-content.ts checks this file before every build.
 import type { SiteContent } from '../src/content/types';
+import { soundCredits } from './sound-credits';
 import { photos } from './photos.config';
 import { thumbnails } from './thumbnails.config';
 
@@ -426,6 +427,9 @@ const siteData = {
     putBack: 'Put it back',
     backToRoom: 'Back to the room',
     readNote: 'Read the welcome note',
+    // Approved by the owner as written, 2026-12-11 (#46).
+    hideNote: 'Hide note',
+    showNote: 'Welcome note',
     sign: "Ellison's House, 1.3KM Away",
     loading: 'Loading',
     loaded: 'Loaded',
@@ -451,6 +455,28 @@ const siteData = {
     'label.bridge': 'Toy bridge · LinkedIn',
     'label.folderBox': 'Folder box · GitHub',
     'label.mailbox': 'Mailbox · Contact',
+    // Step 3 (#41): hover labels and accessible names for the 2D house, following CONTENT.md's
+    // "Object · Section". The nameplate, shelf and laptop labels are CONTENT.md's own examples;
+    // the rest are PROPOSED, for the owner to approve in the Step 3 PR.
+    'label.toybox': 'Toy box · Open it',
+    'label.nameplate': 'Nameplate · All sections',
+    'label.block': '{title} block · Projects',
+    'label.flaskPaper': 'Paper flask · Research',
+    'label.flaskRa': 'Research assistant flask · Research',
+    'label.controller': 'Controller · {section}',
+    'label.prints': 'Photo prints · Photos',
+    'label.shelf': 'Trophy shelf · Achievements',
+    'label.trophy': '{name} trophy · Achievements',
+    'label.papersEducation': 'Education papers · Education',
+    'label.papersInterests': 'Interests papers · Interests',
+    'label.laptop': 'Laptop · Coursework and extras',
+    'label.stickerLaptop': '{name} · Coursework and extras',
+    'label.heroFolder': 'Runonrise folder · Experience',
+    'label.folder': '{name} folder · GitHub',
+    // PROPOSED for #40 (CONTENT.md): the house's skip link and loading failure card.
+    'house.skipLink': 'Skip to all sections',
+    'house.loadFailed': "The house didn't load. Here is everything as plain text.",
+    tryAgain: 'Try again',
     credits: 'Credits',
     // Step 1, approved by the owner (#30): mailbox field errors. Each starts with "Error:" (never color alone).
     'mailbox.error.name': 'Error: add your name (up to 100 characters).',
@@ -466,12 +492,14 @@ const siteData = {
       'Every 3D model and every 2D house render is original, modelled in Blender for this site.',
       'LinkedIn and GitHub logos belong to their owners and are used unmodified to mark links to those services.',
     ],
-    sounds: [],
+    sounds: soundCredits, // the sounds log, generated from scripts/sounds.recipe.ts
     textures: [],
     fonts: [
-      { name: 'Bagel Fat One', files: 'the lettering on the toy box, its nameplate and the trophy engravings, cut in Blender and seen only in the renders', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/bagelfatone', license: 'SIL Open Font License 1.1', author: 'The Bagel Fat Project Authors', changes: 'none', added: '2026-12-04' },
-      { name: 'Kalam', files: 'the handwriting on the desk paper tabs and the Interests sheets, in Blender renders only', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/kalam', license: 'SIL Open Font License 1.1', author: 'Indian Type Foundry', changes: 'none', added: '2026-12-04' },
-      { name: 'JetBrains Mono', files: 'the repo names printed on the folder tabs, in Blender renders only', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/jetbrainsmono', license: 'SIL Open Font License 1.1', author: 'The JetBrains Mono Project Authors', changes: 'none', added: '2026-12-04' },
+      { name: 'Bagel Fat One', files: "the site's headings (a Latin WOFF2 subset), and the lettering on the toy box, its nameplate and the trophy engravings, cut in Blender", sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/bagelfatone', license: 'SIL Open Font License 1.1', author: 'The Bagel Fat Project Authors', changes: 'subset to Latin for the web; otherwise none', added: '2026-12-04' },
+      { name: 'Nunito', files: 'all reading text, labels and buttons (Latin WOFF2 subsets, upright and italic)', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/nunito', license: 'SIL Open Font License 1.1', author: 'The Nunito Project Authors', changes: 'subset to Latin and weights 400 to 800 for the web', added: '2026-12-11' },
+      { name: 'Fredoka', files: 'card titles in the Daylight theme (a Latin WOFF2 subset)', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/fredoka', license: 'SIL Open Font License 1.1', author: 'The Fredoka Project Authors', changes: 'subset to Latin and weight 600 for the web', added: '2026-12-11' },
+      { name: 'Kalam', files: 'the "COMING SOON!" note on unfinished repo folders, and the handwriting on the desk paper tabs and the Interests sheets in Blender renders', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/kalam', license: 'SIL Open Font License 1.1', author: 'Indian Type Foundry', changes: 'subset to the letters of "COMING SOON!" for the web', added: '2026-12-04' },
+      { name: 'JetBrains Mono', files: 'repo and file names on the site (a Latin WOFF2 subset), and the repo names printed on the folder tabs in Blender renders', sourceUrl: 'https://github.com/google/fonts/tree/main/ofl/jetbrainsmono', license: 'SIL Open Font License 1.1', author: 'The JetBrains Mono Project Authors', changes: 'subset to Latin and weight 500 for the web', added: '2026-12-04' },
     ],
     libraries: [
       { name: 'React and React DOM', files: 'prerendering and the house view', sourceUrl: 'https://github.com/facebook/react', license: 'MIT', author: 'Meta Platforms, Inc. and affiliates', changes: 'none', added: '2026-12-03' },

@@ -1,0 +1,96 @@
+/**
+ * Loading screen layers for the page (ASSETS.md, "Render passes for the loading scene"; Step 3,
+ * #41). Input: art/exports/loading/raw/ from art/scripts/render_loading.py (3840 x 2160 masters).
+ *
+ *   npx tsx scripts/compose-loading.ts [--quality 50]
+ *
+ * Writes, per artboard (desktop 1920 x 1080; phone = the central 9:16 strip at 1080 x 1920):
+ * - public/art/loading/<artboard>/back.avif/.webp (every static layer, flattened) and the moving
+ *   layers (foreground, petals_air) with alpha
+ * - public/art/loading/<artboard>/birds.avif/.webp, the six flap frames side by side
+ * - src/generated/loading-layout.json: layer order, sign panel corners and bird frame size per
+ *   artboard (fractions of the artboard)
+ * and checks the totals against the budgets (desktop 120 KB, phone 70 KB, AVIF layers + birds).
+ */
+import { mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import sharp, { type OverlayOptions } from 'sharp';
+import { loadingCss } from './loading-css';
+
+const RAW = 'art/exports/loading/raw';
+const qi = process.argv.indexOf('--quality');
+const QUALITY = qi > 0 ? Number(process.argv[qi + 1]) : 50;
+const BUDGET = { desktop: 120 * 1024, phone: 70 * 1024 };
+
+interface Manifest { size: [number, number]; layers: string[]; sign_panel: [number, number][]; bird_rect: [number, number, number, number] }
+const m: Manifest = JSON.parse(readFileSync(join(RAW, 'manifest.json'), 'utf8'));
+const [MW, MH] = m.size;
+const STRIP_W = Math.round((MH * 9) / 16);
+const STRIP_X = Math.round((MW - STRIP_W) / 2);
+
+// Only the grass and flowers sway and the petals drift (DESIGN.md, Loading screen, Motion), so every
+// other layer is flattened into one static "back" image: ten separate alpha layers cost three to five
+// times the bytes of one flattened picture of this lacy scene, far past the budgets. The CSS
+// stretches each image to the artboard, so the moving layers can be served smaller.
+const MOVING = ['foreground', 'petals_air'];
+const STATIC = m.layers.filter((l) => !MOVING.includes(l));
+const OUT_LAYERS = ['back', ...MOVING.filter((l) => m.layers.includes(l))];
+const ARTBOARDS = {
+  desktop: { w: 1920, h: 1080, back: [1600, 900], moving: [1280, 720], q: [32, 25], crop: { left: 0, top: 0, width: MW, height: MH } },
+  phone: { w: 1080, h: 1920, back: [720, 1280], moving: [540, 960], q: [30, 22], crop: { left: STRIP_X, top: 0, width: STRIP_W, height: MH } },
+} as const;
+
+const layout: Record<string, unknown> = { generated_by: 'scripts/compose-loading.ts', layers: OUT_LAYERS, artboards: {} };
+
+for (const [name, ab] of Object.entries(ARTBOARDS) as [keyof typeof ARTBOARDS, (typeof ARTBOARDS)[keyof typeof ARTBOARDS]][]) {
+  const dir = join('public/art/loading', name);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  let total = 0;
+  const flat: OverlayOptions[] = [];
+  const crops: Record<string, Buffer> = {};
+  for (const layer of m.layers) {
+    crops[layer] = await sharp(join(RAW, `${layer}.png`)).extract(ab.crop).resize(ab.w, ab.h).png().toBuffer();
+    flat.push({ input: crops[layer] });
+  }
+  const write = async (png: Buffer, file: string, [w, h]: readonly [number, number], q: number, alpha: boolean) => {
+    const img = sharp(png).resize(w, h);
+    await img.clone().avif({ quality: q, effort: 6 }).toFile(join(dir, `${file}.avif`));
+    await img.clone().webp({ quality: q + 25, ...(alpha ? { alphaQuality: 70 } : {}) }).toFile(join(dir, `${file}.webp`));
+    total += statSync(join(dir, `${file}.avif`)).size;
+  };
+  const back = await sharp({ create: { width: ab.w, height: ab.h, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } })
+    .composite(STATIC.map((l) => ({ input: crops[l]! }))).flatten().png().toBuffer();
+  await write(back, 'back', ab.back, ab.q[0], false);
+  for (const l of MOVING) if (crops[l]) await write(crops[l], l, ab.moving, ab.q[1], true);
+  // birds: six frames side by side, at the artboard's scale
+  const scale = ab.w / ab.crop.width;
+  const frames: Buffer[] = [];
+  for (let f = 1; f <= 6; f++) {
+    const meta = await sharp(join(RAW, `bird_${f}.png`)).metadata();
+    frames.push(await sharp(join(RAW, `bird_${f}.png`)).resize(Math.max(1, Math.round(meta.width! * scale))).png().toBuffer());
+  }
+  const fm = await sharp(frames[0]).metadata();
+  await sharp({ create: { width: fm.width! * 6, height: fm.height!, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite(frames.map((input, i) => ({ input, left: i * fm.width!, top: 0 })))
+    .png().toBuffer()
+    .then(async (sheet) => {
+      await sharp(sheet).avif({ quality: QUALITY, effort: 6 }).toFile(join(dir, 'birds.avif'));
+      await sharp(sheet).webp({ quality: QUALITY + 20 }).toFile(join(dir, 'birds.webp'));
+    });
+  total += statSync(join(dir, 'birds.avif')).size;
+  const toAb = ([x, y]: [number, number]): [number, number] => {
+    const px = x * MW - ab.crop.left, py = y * MH - ab.crop.top;
+    return [+(px / ab.crop.width).toFixed(4), +(py / ab.crop.height).toFixed(4)];
+  };
+  (layout.artboards as Record<string, unknown>)[name] = {
+    size: [ab.w, ab.h],
+    sign_panel: m.sign_panel.map(toAb),
+    bird_frame: [fm.width, fm.height],
+  };
+  const ok = total <= BUDGET[name];
+  console.log(`${name}: back + moving layers + birds ${(total / 1024).toFixed(1)} KB (budget ${BUDGET[name] / 1024} KB) ${ok ? 'OK' : 'OVER'}`);
+}
+writeFileSync('src/generated/loading-layout.json', JSON.stringify(layout, null, 1));
+writeFileSync('src/generated/loading.css', loadingCss(OUT_LAYERS, layout.artboards as Record<'desktop' | 'phone', { sign_panel: [number, number][]; bird_frame: [number, number]; size: [number, number] }>));
+

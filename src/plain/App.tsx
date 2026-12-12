@@ -6,6 +6,7 @@ import { site } from '../../content/site';
 import type { GithubData, GithubNode } from '../content/github-types';
 import type { SectionId, Skill } from '../content/types';
 import { Badge, ExternalLink, LeaveDialog } from '../ui/links';
+import loadingLayout from '../generated/loading-layout.json';
 
 export type GeneratedImage = { id: string; src: string; width: number; height: number };
 
@@ -19,6 +20,11 @@ export type PageProps = {
 };
 
 const ui = site.ui;
+/** The sign reads exactly ui.sign ("Ellison's House, 1.3KM Away"): the place left, the distance right. */
+const signParts = ((): [string, string] => {
+  const i = ui.sign!.indexOf(', ');
+  return [ui.sign!.slice(0, i + 1), ui.sign!.slice(i + 2)];
+})();
 const title = (id: SectionId) => site.sections.find((s) => s.id === id)!.title;
 const skillById = new Map<string, Skill>(site.skills.map((s) => [s.id, s]));
 
@@ -211,7 +217,7 @@ function Skills({ github }: { github: GithubData }) {
               {skills.map((s) => {
                 const used = s.placement === 'folderBox' ? [] : usedIn(s.id, github);
                 return (
-                  <li key={s.id}>
+                  <li key={s.id} id={`skill-${s.id}`}>
                     <span className={`sticker sticker-${s.category}`}>{s.label}</span>
                     {s.placement === 'folderBox' ? (
                       <span className="used-in">
@@ -227,13 +233,13 @@ function Skills({ github }: { github: GithubData }) {
           </div>
         );
       })}
-      <div className="skill-group">
+      <div className="skill-group" id="coursework">
         <h3 className="title">{ui.coursework}</h3>
         <ul className="skill-list">
           {site.skills
             .filter((s) => s.placement === 'laptop')
             .map((s) => (
-              <li key={s.id}>
+              <li key={s.id} id={`skill-${s.id}`}>
                 <span className={`sticker sticker-${s.category}`}>{s.label}</span>
                 {s.note && <span className="used-in">: {s.note}</span>}
               </li>
@@ -372,7 +378,7 @@ function Achievements() {
     <Section id="achievements" keyName="achievements">
       <ul className="cards cards-2 plain-list">
         {site.achievements.map((a) => (
-          <li key={a.id} className="card" data-key="achievements">
+          <li key={a.id} id={`achievement-${a.id}`} className="card" data-key="achievements">
             <p className="label">{a.label}</p>
             <p>{a.text}</p>
             <p className="engraving">
@@ -590,17 +596,25 @@ function Footer({ badges }: { badges: PageProps['badges'] }) {
   );
 }
 
-/** Placeholders only: no art, no 3D. Shown by the boot script when the house view is chosen. */
+/** The loading screen (the path to the house) and the house's mount point. Hidden unless the
+ *  boot script chose the house: no art downloads for the plain HTML (the layers are CSS
+ *  backgrounds). Nothing here is interactive (#40). */
 function HouseShell() {
   return (
     <>
       <div id="loading" className="loading" hidden>
-        <a className="chip-link" href="#main" data-view-toggle="plain">
-          {ui['toggle.toPlain']}
-        </a>
-        <p className="sign">
-          <span>Ellison's House,</span> <span>1.3KM Away</span>
-        </p>
+        <div className="loading-box" aria-hidden="true">
+          {loadingLayout.layers.map((l) => (
+            <div key={l} className={`ll ll-${l}`} />
+          ))}
+          <div className="bird bird-1" />
+          <div className="bird bird-2" />
+        </div>
+        <div className="loading-box">
+          <p className="loading-sign">
+            <span>{signParts[0]}</span> <span>{signParts[1]}</span>
+          </p>
+        </div>
         <p className="loading-status" role="status" id="loading-status">
           {ui.loading}
         </p>
