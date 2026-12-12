@@ -103,14 +103,42 @@ test.describe('2D house', () => {
     await expect(panel.getByRole('button', { name: 'See all' })).toHaveCount(0);
   });
 
-  test('a folder opens only its own repo (#50)', async ({ page }) => {
+  test('the folder box cuts to its close-up; a folder opens only its own repo; Escape goes back step by step (#50)', async ({ page }) => {
     await enter(page);
-    const folder = objectButton(page, /^Golazo26 folder/);
-    await folder.focus();
+    await expect(objectButton(page, /^Golazo26 folder/)).toHaveCount(0); // reached in the close-up, not the crowded room
+    const box = objectButton(page, /^Folder box/);
+    await box.focus();
     await page.keyboard.press('Enter');
+    const closeup = page.locator('.house-closeup');
+    await expect(closeup).toBeVisible();
+    await expect(closeup.locator('.house-closeup-part')).toHaveCount(12);
+    await expect(page.locator('.house-objects')).toBeHidden();
+    // every band is a real target: at least 44 px tall
+    const heights = await closeup.locator('.house-closeup-part').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+    const folder = closeup.getByRole('button', { name: 'Golazo26 folder · GitHub' });
+    await folder.click();
     const panel = page.locator('.house-panel');
     await expect(panel.locator('.folders > li:visible')).toHaveCount(1);
     await expect(panel.locator('.folders > li:visible .title')).toHaveText('Golazo26');
+    await page.keyboard.press('Escape'); // the panel closes: back on the folder
+    await expect(panel).toHaveCount(0);
+    await expect(folder).toBeFocused();
+    await page.keyboard.press('Escape'); // the close-up closes: back on the folder box
+    await expect(closeup).toHaveCount(0);
+    await expect(box).toBeFocused();
+  });
+
+  test('choosing a toy section in All sections leaves the toy box shut (#50)', async ({ page }) => {
+    await enter(page);
+    await page.locator('.house-topbar').getByRole('button', { name: 'All sections' }).click();
+    await page.locator('#house-index').getByRole('link', { name: 'Projects' }).click();
+    await expect(page.locator('.house-panel #projects')).toBeVisible();
+    await page.waitForTimeout(1500); // the lid would have started to open by now (the bug opened it a moment later)
+    await expect(objectButton(page, /^Toy box/).first()).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Escape');
+    await expect(objectButton(page, /^Toy box/).first()).toHaveAttribute('aria-expanded', 'false');
+    await expect(objectButton(page, /block · Projects/)).toHaveCount(0);
   });
 
   test('interests are boxes; Interests and Education titles are centred (#50)', async ({ page }) => {
@@ -182,7 +210,7 @@ test.describe('2D house', () => {
     const sizes = await page.locator('.house-object').evaluateAll((els) =>
       els.map((el) => ({ name: el.textContent ?? '', ...el.getBoundingClientRect().toJSON() })),
     );
-    expect(sizes.length).toBeGreaterThan(20);
+    expect(sizes.length).toBeGreaterThan(14); // the folders are in the folder box's close-up (its own test checks their size)
     for (const s of sizes) {
       expect(s.name.trim(), 'has a name').not.toBe('');
       expect(Math.round(s.width), `${s.name} width`).toBeGreaterThanOrEqual(44);
